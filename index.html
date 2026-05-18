@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>凸透鏡成像模擬</title>
+
+<style>
+body{
+    margin:0;
+    background:#111;
+    color:white;
+    font-family:sans-serif;
+    text-align:center;
+}
+
+h1{ margin-top:15px; }
+
+canvas{
+    background:white;
+    border-radius:12px;
+    margin-top:10px;
+    width:95%;
+    max-width:1000px;
+}
+
+.controls{ margin:15px; }
+
+/* 快速按鈕樣式 */
+.btn-group {
+    margin-bottom: 15px;
+}
+button {
+    background: #4a90d9;
+    color: white;
+    border: none;
+    padding: 8px 15px;
+    margin: 0 5px 5px 0;
+    font-size: 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+button:hover {
+    background: #357abd;
+}
+
+input{ width:300px; }
+
+#info{
+    margin-top:10px;
+    font-size:22px;
+    color:#ffd54f;
+}
+</style>
+</head>
+
+<body>
+
+<h1>凸透鏡成像模擬</h1>
+
+<div class="controls">
+    <!-- 快速按鈕區塊 -->
+    <div class="btn-group">
+        <button onclick="setObjectPos(100)">2F 外 (縮小實像)</button>
+        <button onclick="setObjectPos(260)">2F 上 (等大實像)</button>
+        <button onclick="setObjectPos(320)">F ~ 2F 之間 (放大實像)</button>
+        <button onclick="setObjectPos(380)">焦點上 (不成像)</button>
+        <button onclick="setObjectPos(440)">焦點內 (放大虛像)</button>
+    </div>
+
+    物體位置：
+    <input type="range" id="slider" min="80" max="480" value="250">
+</div>
+
+<div id="info"></div>
+
+<canvas id="canvas" width="1000" height="500"></canvas>
+
+<script>
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const slider = document.getElementById("slider");
+const info = document.getElementById("info");
+
+const W = canvas.width;
+const H = canvas.height;
+
+const axisY = H/2;
+const lensX = W/2;
+const f = 120;
+
+slider.addEventListener("input", draw);
+
+// 快速按鈕觸發的函式
+function setObjectPos(val) {
+    slider.value = val;
+    draw(); // 改變數值後手動觸發重繪
+}
+
+function draw(){
+
+    ctx.clearRect(0,0,W,H);
+
+    // 主軸
+    ctx.strokeStyle = "black";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, axisY);
+    ctx.lineTo(W, axisY);
+    ctx.stroke();
+
+    drawLens();
+
+    // 焦點與2F
+    const focusLeftX = lensX - f;
+    const focusRightX = lensX + f;
+    drawPoint(focusLeftX, axisY, "F");
+    drawPoint(focusRightX, axisY, "F");
+    drawPoint(lensX - 2*f, axisY, "2F");
+    drawPoint(lensX + 2*f, axisY, "2F");
+
+    const objectX = parseInt(slider.value);
+    const u = lensX - objectX;
+    const objectH = 100;
+
+    const topX = objectX;
+    const topY = axisY - objectH;
+
+    drawArrow(objectX, axisY, objectH, "green");
+
+    if(u === f){
+        info.innerHTML = "物體在焦點 → 像在無限遠";
+        return;
+    }
+
+    const v = (f * u) / (u - f);
+
+    const imageX = lensX + v;
+    const m = -v / u;
+    const imageH = objectH * m;
+
+    const imgTopX = imageX;
+    const imgTopY = axisY - imageH;
+
+    drawArrow(imageX, axisY, imageH, "red");
+
+    // ==========================================
+    // 光線1：平行主軸 → 過右側焦點
+    // ==========================================
+    drawLine(topX, topY, lensX, topY, false);
+
+    if(v > 0){
+        drawLine(lensX, topY, imgTopX, imgTopY, false);
+    }else{
+        const slope = (axisY - topY) / f;
+        const ex = W;
+        const ey = topY + slope * (ex - lensX);
+
+        drawLine(lensX, topY, ex, ey, false);
+        drawLine(lensX, topY, imgTopX, imgTopY, true);
+    }
+
+    // ==========================================
+    // 光線2：穿過光心直線
+    // ==========================================
+    if(v > 0){
+        drawLine(topX, topY, imgTopX, imgTopY, false);
+    }else{
+        const dx = lensX - topX;
+        const dy = axisY - topY;
+
+        const ex = W;
+        const ey = topY + dy/dx * (ex - topX);
+
+        drawLine(topX, topY, ex, ey, false);
+        drawLine(lensX, axisY, imgTopX, imgTopY, true);
+    }
+
+    // ==========================================
+    // 光線3：通過左側焦點 → 折射後平行主軸（僅在實像時顯示，且止於成像）
+    // ==========================================
+    if(v > 0){
+        // 物體頂點 -> 左焦點 -> 透鏡點
+        drawLine(topX, topY, lensX, imgTopY, false);
+        // 透鏡點 -> 剛好止於成像頂點（imgTopX）
+        drawLine(lensX, imgTopY, imgTopX, imgTopY, false);
+    }
+
+    // 判斷文字
+    let text = "";
+
+    if(u > 2*f){
+        text = "倒立、縮小、實像";
+    }else if(u === 2*f){
+        text = "倒立、等大、實像";
+    }else if(u > f){
+        text = "倒立、放大、實像";
+    }else{
+        text = "正立、放大、虛像";
+        // 觸發條件：當顯示為虛像時，在右下角畫一隻眼睛
+        drawEye(W - 80, H - 100); 
+    }
+
+    info.innerHTML = `
+        物距 u = ${u.toFixed(1)}　
+        像距 v = ${v.toFixed(1)}<br>
+        ${text}
+    `;
+}
+
+// ===== Lens =====
+function drawLens(){
+    const top = 70;
+    const bottom = H - 70;
+
+    ctx.beginPath();
+    ctx.moveTo(lensX, top);
+
+    ctx.bezierCurveTo(
+        lensX - 50, top + 90,
+        lensX - 50, bottom - 90,
+        lensX, bottom
+    );
+
+    ctx.bezierCurveTo(
+        lensX + 50, bottom - 90,
+        lensX + 50, top + 90,
+        lensX, top
+    );
+
+    ctx.closePath();
+
+    ctx.fillStyle = "rgba(120,190,255,0.35)";
+    ctx.fill();
+
+    ctx.strokeStyle = "#4a90d9";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+}
+
+// ===== 點 =====
+function drawPoint(x,y,text){
+    ctx.fillStyle = "black";
+    ctx.beginPath();
+    ctx.arc(x,y,5,0,Math.PI*2);
+    ctx.fill();
+    ctx.fillText(text, x-10, y+25);
+}
+
+// ===== 箭頭 =====
+function drawArrow(x, baseY, h, color){
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 4;
+
+    ctx.beginPath();
+    ctx.moveTo(x, baseY);
+    ctx.lineTo(x, baseY - h);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x, baseY - h);
+
+    const s = h >= 0 ? 15 : -15;
+
+    ctx.lineTo(x-10, baseY - h + s);
+    ctx.lineTo(x+10, baseY - h + s);
+    ctx.closePath();
+    ctx.fill();
+}
+
+// ===== 線 =====
+function drawLine(x1,y1,x2,y2,dashed){
+    ctx.beginPath();
+    ctx.setLineDash(dashed ? [8,8] : []);
+    ctx.strokeStyle = "orange";
+    ctx.lineWidth = 2;
+
+    ctx.moveTo(x1,y1);
+    ctx.lineTo(x2,y2);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+}
+
+// ===== 繪製眼睛的函式 =====
+function drawEye(cx, cy) {
+    ctx.save();
+    ctx.lineWidth = 3;
+    
+    // 1. 畫眼眶 (上下兩條貝氏曲線組成眼輪廓，朝左看)
+    ctx.strokeStyle = "#333";
+    ctx.beginPath();
+    ctx.moveTo(cx - 35, cy);
+    ctx.quadraticCurveTo(cx, cy - 22, cx + 35, cy); // 上眼瞼
+    ctx.quadraticCurveTo(cx, cy + 22, cx - 35, cy); // 下眼瞼
+    ctx.closePath();
+    ctx.stroke();
+
+    // 2. 畫眼珠 (藍色虹膜)
+    ctx.fillStyle = "#2575fc";
+    ctx.beginPath();
+    ctx.arc(cx - 5, cy, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. 畫瞳孔 (黑色)
+    ctx.fillStyle = "#000";
+    ctx.beginPath();
+    ctx.arc(cx - 7, cy, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4. 畫眼部反光 (白色高光，增加生動感)
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(cx - 11, cy - 4, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 5. 畫睫毛 (簡易裝飾線條)
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 2;
+    // 上睫毛
+    ctx.beginPath(); ctx.moveTo(cx - 15, cy - 16); ctx.lineTo(cx - 18, cy - 24); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy - 18);      ctx.lineTo(cx, cy - 27);      ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + 15, cy - 16); ctx.lineTo(cx + 18, cy - 24); ctx.stroke();
+
+    ctx.restore();
+}
+
+draw();
+
+</script>
+
+</body>
+</html>
